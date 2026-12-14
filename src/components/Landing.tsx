@@ -1,6 +1,7 @@
 "use client";
 import { motion, useScroll, useTransform } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, useStore, type User } from "@/lib/client";
 import type { LandingStats } from "@/lib/landing";
 import { Logo, Wordmark } from "./ui";
 
@@ -258,6 +259,21 @@ function MiniCurve() {
 
 /* ───────────────────────── page ───────────────────────── */
 export default function Landing({ onEnter, stats }: { onEnter: () => void; stats: LandingStats | null }) {
+  const setUser = useStore((s) => s.setUser);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [demoErr, setDemoErr] = useState<string | null>(null);
+  const launchDemo = async () => {
+    setDemoBusy(true);
+    setDemoErr(null);
+    try {
+      const r = await api<{ user: User }>("/api/auth/demo", { method: "POST", body: JSON.stringify({ role: "admin" }) });
+      setUser(r.user);
+    } catch {
+      setDemoErr("Demo auto-login unavailable ? use sign-in.");
+      onEnter();
+    }
+    setDemoBusy(false);
+  };
   const scroller = useRef<HTMLDivElement>(null);
   const { scrollY } = useScroll({ container: scroller });
   const heroY = useTransform(scrollY, [0, 600], [0, -60]);

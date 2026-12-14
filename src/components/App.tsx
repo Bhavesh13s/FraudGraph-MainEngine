@@ -13,6 +13,7 @@ import { Logo, Wordmark, useSpotlight } from "./ui";
 // Heavy, browser-only views (canvas / d3-force) are code-split and never server-rendered.
 const Radar = dynamic(() => import("./Radar"), { ssr: false });
 const QueueView = dynamic(() => import("./QueueView"), { ssr: false });
+const LedgerLabView = dynamic(() => import("./LedgerLabView"), { ssr: false });
 const LabView = dynamic(() => import("./LabView"), { ssr: false });
 const PlannerView = dynamic(() => import("./PlannerView"), { ssr: false });
 const GovernanceView = dynamic(() => import("./GovernanceView"), { ssr: false });
@@ -20,9 +21,10 @@ const GovernanceView = dynamic(() => import("./GovernanceView"), { ssr: false })
 const NAV: { id: View; label: string; key: string; icon: ReactNode }[] = [
   { id: "radar", label: "Radar", key: "1", icon: <path d="M12 3a9 9 0 1 0 9 9M12 12l6-6M12 7a5 5 0 1 0 5 5" /> },
   { id: "queue", label: "Queue", key: "2", icon: <path d="M4 6h16M4 12h16M4 18h10" /> },
-  { id: "lab", label: "Lab", key: "3", icon: <path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 15h8" /> },
-  { id: "planner", label: "Planner", key: "4", icon: <path d="M5 21V10M12 21V4M19 21v-8M3 21h18" /> },
-  { id: "governance", label: "Governance", key: "5", icon: <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zM9 12l2 2 4-4" /> },
+  { id: "ledger", label: "Ledger Lab", key: "3", icon: <path d="M4 5h16v4H4zM4 11h16v8H4zM8 15h4" /> },
+  { id: "lab", label: "Eval Lab", key: "4", icon: <path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 15h8" /> },
+  { id: "planner", label: "Planner", key: "5", icon: <path d="M5 21V10M12 21V4M19 21v-8M3 21h18" /> },
+  { id: "governance", label: "Governance", key: "6", icon: <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zM9 12l2 2 4-4" /> },
 ];
 
 export default function App({ landingStats = null }: { landingStats?: LandingStats | null }) {
@@ -100,7 +102,7 @@ function Shell({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
   const logout = async () => {
     await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     setUser(null);
-    onSignedOut(); // signing out returns to the landing page
+    onSignedOut();
   };
   const live = conn === "live";
 
@@ -108,14 +110,14 @@ function Shell({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
     <div className="grain relative flex h-full flex-col bg-[var(--ink-0)]">
       <div className="aurora soft"><i /><i /><i /></div>
 
-      <header className="relative z-30 flex h-[64px] shrink-0 items-center justify-between gap-4 px-4">
-        <div className="flex min-w-[190px] items-center"><Wordmark /></div>
+      <header className="relative z-30 flex h-[64px] shrink-0 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-4">
+        <div className="flex items-center lg:min-w-[170px]"><Wordmark /></div>
 
-        <nav className="relative flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-[rgba(12,14,19,.7)] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,.06),0_16px_40px_-18px_#000] backdrop-blur-xl" aria-label="Primary">
+        <nav className="relative flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-white/[0.08] bg-[rgba(12,14,19,.7)] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,.06),0_16px_40px_-18px_#000] backdrop-blur-xl" aria-label="Primary">
           {NAV.map((n) => {
             const on = view === n.id;
             return (
-              <button key={n.id} onClick={() => setView(n.id)} aria-current={on} title={`${n.label} (${n.key})`} className="focusable group relative flex h-9 items-center gap-2 rounded-full px-3.5 text-[12.5px] font-medium transition-colors lg:px-4" style={{ color: on ? "#14110a" : "var(--mute)" }}>
+              <button key={n.id} onClick={() => setView(n.id)} aria-current={on} title={`${n.label} (${n.key})`} className="focusable group relative flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-colors lg:px-3.5" style={{ color: on ? "#14110a" : "var(--mute)" }}>
                 {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-full bg-gradient-to-b from-[#fffaf0] to-[#e1d9c3] shadow-[0_6px_20px_-6px_rgba(239,233,217,.6)]" transition={{ type: "spring", stiffness: 440, damping: 36 }} />}
                 <svg className="relative" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{n.icon}</svg>
                 <span className="relative hidden md:inline">{n.label}</span>
@@ -125,10 +127,10 @@ function Shell({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
           })}
         </nav>
 
-        <div className="flex min-w-[190px] items-center justify-end gap-3">
-          <button onClick={() => setPalette(true)} className="focusable hidden h-9 items-center gap-3 rounded-full border border-white/[0.08] bg-white/[0.035] pl-3.5 pr-2 text-[12px] text-[var(--dim)] transition hover:border-white/20 hover:text-[var(--mute)] lg:flex" aria-label="Command palette">
+        <div className="flex items-center justify-end gap-2 lg:min-w-[170px] lg:gap-3">
+          <button onClick={() => setPalette(true)} className="focusable hidden h-9 items-center gap-2.5 rounded-full border border-white/[0.08] bg-white/[0.035] pl-3 pr-2 text-[12px] text-[var(--dim)] transition hover:border-white/20 hover:text-[var(--mute)] lg:flex" aria-label="Command palette">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-            <span className="hidden xl:inline">Search rings, accounts…</span>
+            <span className="hidden xl:inline">Search rings, queries…</span>
             <span className="kbd">⌘K</span>
           </button>
           <div className="mono hidden text-right leading-tight 2xl:block">
@@ -136,7 +138,7 @@ function Shell({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
             <div className="text-[9px] tracking-[0.2em] text-[var(--dim)]">{fmtDay(metrics?.t ?? 0)} · IST</div>
           </div>
           <div className="relative">
-            <button onClick={() => setMenu((m) => !m)} aria-label="Account menu" className="focusable flex h-9 items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.035] py-1 pl-1 pr-3 transition hover:border-white/20">
+            <button onClick={() => setMenu((m) => !m)} aria-label="Account menu" className="focusable flex h-9 items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.035] py-1 pl-1 pr-2.5 transition hover:border-white/20">
               <span className="mono grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-[var(--hot-2)] to-[var(--hot)] text-[10px] font-bold uppercase text-black">{user.username.slice(0, 2)}</span>
               <span className="hidden text-[12px] sm:block">{user.username}</span>
             </button>
@@ -159,6 +161,7 @@ function Shell({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
           <motion.div key={view} initial={{ opacity: 0, y: 10, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0 }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }} className="absolute inset-0">
             {view === "radar" && <Radar />}
             {view === "queue" && <QueueView />}
+            {view === "ledger" && <LedgerLabView />}
             {view === "lab" && <LabView />}
             {view === "planner" && <PlannerView />}
             {view === "governance" && <GovernanceView />}
@@ -190,7 +193,7 @@ function Palette({ open, onClose, user }: { open: boolean; onClose: () => void; 
   const sel = useStore((s) => s.selection);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   useEffect(() => {
-    if (open) api<{ alerts: AlertItem[] }>("/api/alerts?status=new,reviewing&limit=60").then((r) => setAlerts(r.alerts)).catch(() => undefined);
+    if (open) api<{ alerts: AlertItem[] }>("/api/alerts?status=new,reviewing&limit=80").then((r) => setAlerts(r.alerts)).catch(() => undefined);
   }, [open]);
   const go = (fn: () => void) => () => {
     fn();
@@ -202,24 +205,32 @@ function Palette({ open, onClose, user }: { open: boolean; onClose: () => void; 
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[300] grid place-items-start justify-center bg-black/65 pt-[13vh] backdrop-blur-md" onMouseDown={onClose}>
           <motion.div initial={{ y: -16, scale: 0.97, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} exit={{ y: -8, opacity: 0 }} transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }} className="panel beam w-[640px] max-w-[92vw] overflow-hidden !rounded-3xl !bg-[rgba(10,12,16,.92)]" onMouseDown={(e) => e.stopPropagation()}>
             <Command label="Command palette" loop onKeyDown={(e) => e.key === "Escape" && onClose()}>
-              <Command.Input autoFocus placeholder="Jump to a ring, account, view or action…" />
+              <Command.Input autoFocus placeholder="Search ring, account, 'high risk', 'escalated', 'upload csv'…" />
               <Command.List>
                 <Command.Empty>No match.</Command.Empty>
                 <Command.Group heading="Navigate">
-                  {NAV.map((n) => <Command.Item key={n.id} value={`go ${n.label}`} onSelect={go(() => setView(n.id))}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--mute)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{n.icon}</svg>{n.label}<span className="kbd ml-auto">{n.key}</span></Command.Item>)}
+                  {NAV.map((n) => <Command.Item key={n.id} value={`go ${n.label} ${n.id === "ledger" ? "upload csv ibm paysim ethereum dataset" : ""}`} onSelect={go(() => setView(n.id))}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--mute)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{n.icon}</svg>{n.label}<span className="kbd ml-auto">{n.key}</span></Command.Item>)}
                 </Command.Group>
                 {sel.ringId && (
                   <Command.Group heading={`Selected ring ${sel.ringId}`}>
                     <Command.Item value="review ring" onSelect={go(() => void reviewRing(sel.ringId!, "reviewing"))}>Start review<span className="kbd ml-auto">R</span></Command.Item>
                     <Command.Item value="confirm ring" onSelect={go(() => void reviewRing(sel.ringId!, "confirmed"))}>Confirm ring<span className="kbd ml-auto">C</span></Command.Item>
                     <Command.Item value="false positive ring" onSelect={go(() => void reviewRing(sel.ringId!, "false_positive"))}>Mark false positive<span className="kbd ml-auto">F</span></Command.Item>
-                    <Command.Item value="case file export" onSelect={go(() => openCase(sel.ringId!))}>Open case file (Paper Trail)</Command.Item>
+                    <Command.Item value="case file export paper trail" onSelect={go(() => openCase(sel.ringId!))}>Open case file (Paper Trail)</Command.Item>
+                    <Command.Item value="export str json report" onSelect={go(() => window.open(`/api/cases/${sel.ringId!}/export?format=json`, "_blank", "noopener"))}>Download STR JSON</Command.Item>
                   </Command.Group>
                 )}
-                <Command.Group heading="Open alerts">
-                  {alerts.slice(0, 40).map((a) => (
-                    <Command.Item key={a.id} value={`${a.ringId} ${a.account} ${a.confidence}`} onSelect={go(() => { setView("radar"); select({ ringId: a.ringId, account: a.account, alertId: a.id }); })}>
-                      <span className="mono text-[var(--hot)]">{a.ringId}</span><span className="mono truncate">{a.account}</span><span className="mono ml-auto text-[var(--dim)]">{a.score.toFixed(2)}</span>
+                <Command.Group heading="Open alerts (filter by ring, account, confidence, escalated)">
+                  {alerts.slice(0, 50).map((a) => (
+                    <Command.Item
+                      key={a.id}
+                      value={`${a.ringId} ${a.account} ${a.confidence} risk ${a.kind} ${a.escalations > 0 ? "escalated" : ""} ${a.score >= 4 ? "top critical" : ""}`}
+                      onSelect={go(() => { setView("radar"); select({ ringId: a.ringId, account: a.account, alertId: a.id }); })}
+                    >
+                      <span className="mono text-[var(--hot)]">{a.ringId}</span>
+                      <span className="mono truncate">{a.account}</span>
+                      <span className="pill ml-auto">{a.confidence}</span>
+                      <span className="mono text-[var(--dim)]">{a.score.toFixed(2)}</span>
                     </Command.Item>
                   ))}
                 </Command.Group>

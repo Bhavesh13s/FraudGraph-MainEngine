@@ -73,7 +73,7 @@ export default function QueueView() {
   );
 
   return (
-    <div className="grid h-full grid-cols-[1fr_400px] gap-4 overflow-hidden p-4">
+    <div className="grid h-full grid-cols-1 gap-4 overflow-y-auto p-4 xl:grid-cols-[1fr_400px] xl:overflow-hidden">
       <div className="panel flex min-h-0 flex-col overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] p-3">
           {FILTERS.map((f) => (

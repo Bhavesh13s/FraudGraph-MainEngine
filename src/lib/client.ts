@@ -6,7 +6,7 @@ import type { GEdge, GNode } from "@/engine/live";
 // Re-exported so UI components can depend on the client module only.
 export type { GEdge, GNode };
 
-export type View = "radar" | "queue" | "lab" | "planner" | "governance";
+export type View = "radar" | "queue" | "ledger" | "lab" | "planner" | "governance";
 export interface User {
   username: string;
   role: "analyst" | "admin";

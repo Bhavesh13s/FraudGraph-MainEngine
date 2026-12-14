@@ -86,6 +86,14 @@ export default function GraphCanvas({ nodes, edges, selectedRing, selectedAccoun
     c.fitted = true;
   }, []);
 
+  const zoomBy = useCallback((factor: number) => {
+    const c = cam.current;
+    const nk = Math.max(0.2, Math.min(4, c.tk * factor));
+    c.tk = nk;
+    c.moved = true;
+    c.fitted = true;
+  }, []);
+
   // ---- layout targets & simulation ----
   useEffect(() => {
     reduce.current = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -97,7 +105,7 @@ export default function GraphCanvas({ nodes, edges, selectedRing, selectedAccoun
         .force("y", forceY<SN>((d) => d.ty).strength((d) => d.k))
         .force("charge", forceManyBody<SN>().strength(-22).distanceMax(110))
         .force("collide", forceCollide<SN>((d) => d.r + 3.5).iterations(2))
-        .force("link", forceLink<SN, any>([]).id((d: SN) => d.id).distance(70).strength(0.015));
+        .force("link", forceLink<SN, never>([]).id((d: SN) => d.id).distance(70).strength(0.015));
     }
     const m = snMap.current;
     const now = performance.now();
@@ -134,7 +142,7 @@ export default function GraphCanvas({ nodes, edges, selectedRing, selectedAccoun
     const s = sim.current!;
     s.nodes([...m.values()]);
     const links = edges.filter((e) => m.has(e.s) && m.has(e.r) && m.get(e.s)!.n.r && m.get(e.s)!.n.r === m.get(e.r)!.n.r).map((e) => ({ source: e.s, target: e.r }));
-    (s.force("link") as any).links(links);
+    (s.force("link") as unknown as { links: (l: unknown[]) => void }).links(links);
     s.alpha(Math.max(s.alpha(), 0.45)).restart();
   }, [nodes, edges]);
 
@@ -192,13 +200,12 @@ export default function GraphCanvas({ nodes, edges, selectedRing, selectedAccoun
         if (pts.length < 3) ctx.arc(cx, cy, 44, 0, Math.PI * 2);
         else {
           const mid = (a: [number, number], b: [number, number]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-          let p0 = mid(pts[pts.length - 1], pts[0]);
+          const p0 = mid(pts[pts.length - 1], pts[0]);
           ctx.moveTo(p0[0], p0[1]);
           for (let i = 0; i < pts.length; i++) {
             const nx = pts[(i + 1) % pts.length];
             const mm = mid(pts[i], nx);
             ctx.quadraticCurveTo(pts[i][0], pts[i][1], mm[0], mm[1]);
-            p0 = mm;
           }
         }
         const g = ctx.createRadialGradient(cx, cy, 6, cx, cy, 190);
@@ -212,7 +219,7 @@ export default function GraphCanvas({ nodes, edges, selectedRing, selectedAccoun
         ctx.stroke();
         ctx.setLineDash([]);
         const top = Math.min(...list.map((s) => s.y)) - 40;
-        ctx.font = `${10 * inv}px "JetBrains Mono Variable", monospace`;
+        ctx.font = `${10 * inv}px "Geist Mono Variable", monospace`;
         ctx.fillStyle = `rgba(255,150,120,${(isSel ? 1 : 0.7) * dim})`;
         ctx.textAlign = "center";
         ctx.fillText(`${rid} · ${list.length} accts`, cx, top);
@@ -351,7 +358,7 @@ export default function GraphCanvas({ nodes, edges, selectedRing, selectedAccoun
         }
         const showLabel = (n.role === "hub" && primary) || hov === n.id || isSelAcct || (selRing && n.r === selRing && c.k > 1.2);
         if (showLabel) {
-          ctx.font = `${10 * inv}px "JetBrains Mono Variable", monospace`;
+          ctx.font = `${10 * inv}px "Geist Mono Variable", monospace`;
           ctx.textAlign = "center";
           ctx.lineWidth = 3 * inv;
           ctx.strokeStyle = "rgba(7,8,10,.9)";
@@ -402,12 +409,13 @@ export default function GraphCanvas({ nodes, edges, selectedRing, selectedAccoun
     return best;
   };
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  const pinch = useRef<{ dist: number; k: number } | null>(null);
 
   return (
     <div ref={wrap} className="absolute inset-0 select-none">
       <canvas
         ref={canvas}
-        className="absolute inset-0 cursor-crosshair"
+        className="absolute inset-0 cursor-crosshair touch-none"
         onMouseDown={(e) => {
           drag.current = { x: e.clientX, y: e.clientY, cx: cam.current.tx, cy: cam.current.ty, moved: false };
         }}
@@ -446,6 +454,49 @@ export default function GraphCanvas({ nodes, edges, selectedRing, selectedAccoun
           hoverId.current = null;
           setTip(null);
         }}
+        onTouchStart={(e) => {
+          if (e.touches.length === 1) {
+            const t0 = e.touches[0];
+            drag.current = { x: t0.clientX, y: t0.clientY, cx: cam.current.tx, cy: cam.current.ty, moved: false };
+            pinch.current = null;
+          } else if (e.touches.length === 2) {
+            const [a, b] = [e.touches[0], e.touches[1]];
+            pinch.current = { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), k: cam.current.k };
+            drag.current = null;
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 1 && drag.current) {
+            const t0 = e.touches[0];
+            const dx = t0.clientX - drag.current.x;
+            const dy = t0.clientY - drag.current.y;
+            if (Math.abs(dx) + Math.abs(dy) > 4) drag.current.moved = true;
+            if (drag.current.moved) {
+              const c = cam.current;
+              c.moved = true;
+              c.tx = c.x = drag.current.cx - dx / c.k;
+              c.ty = c.y = drag.current.cy - dy / c.k;
+              c.fitted = true;
+            }
+          } else if (e.touches.length === 2 && pinch.current) {
+            const [a, b] = [e.touches[0], e.touches[1]];
+            const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+            const nk = Math.max(0.2, Math.min(4, pinch.current.k * (dist / Math.max(10, pinch.current.dist))));
+            cam.current.k = cam.current.tk = nk;
+            cam.current.moved = true;
+            cam.current.fitted = true;
+          }
+        }}
+        onTouchEnd={(e) => {
+          if (e.changedTouches.length === 1 && drag.current && !drag.current.moved) {
+            const t0 = e.changedTouches[0];
+            const r = canvas.current!.getBoundingClientRect();
+            const s = pick(t0.clientX - r.left, t0.clientY - r.top);
+            onPick(s && s.n.s !== "dust" ? s.n : null);
+          }
+          drag.current = null;
+          pinch.current = null;
+        }}
         onWheel={(e) => {
           const r = canvas.current!.getBoundingClientRect();
           const px = e.clientX - r.left, py = e.clientY - r.top;
@@ -481,13 +532,18 @@ export default function GraphCanvas({ nodes, edges, selectedRing, selectedAccoun
           </div>
         </div>
       )}
-      <div className="pointer-events-none absolute bottom-[78px] left-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-[var(--line)] bg-[rgba(7,8,10,.7)] px-3 py-2 text-[10.5px] text-[var(--mute)] backdrop-blur">
+      <div className="pointer-events-none absolute bottom-[78px] left-4 hidden flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-[var(--line)] bg-[rgba(7,8,10,.72)] px-3 py-2 text-[10.5px] text-[var(--mute)] backdrop-blur sm:flex">
         <Leg c={COL.flow} t="senders → hub" />
         <Leg c={COL.hot} t="hub / high risk" />
         <Leg c={COL.out} t="recipients" />
         <Leg c={COL.warn} t="medium · watch" ring />
         <Leg c={COL.bone} t="peripheral (association)" ring />
-        <span className="mono text-[var(--dim)]">scroll zoom · drag pan · dbl-click fit</span>
+        <span className="mono hidden text-[var(--dim)] md:inline">scroll/pinch zoom · drag pan · dbl-click fit</span>
+      </div>
+      <div className="absolute bottom-[78px] right-4 z-10 flex items-center gap-1 rounded-full border border-white/[0.08] bg-[rgba(10,12,16,.78)] p-1 backdrop-blur">
+        <button type="button" onClick={() => zoomBy(1.25)} aria-label="Zoom in" className="btn btn-ghost !h-7 !w-7 !justify-center !p-0 mono text-[13px]">+</button>
+        <button type="button" onClick={() => zoomBy(0.8)} aria-label="Zoom out" className="btn btn-ghost !h-7 !w-7 !justify-center !p-0 mono text-[13px]">−</button>
+        <button type="button" onClick={() => { cam.current.moved = false; fit(selectedRing); }} aria-label="Reset zoom" className="btn btn-ghost !h-7 !px-2 mono text-[10px]">fit</button>
       </div>
       <span className="hidden">{inr(0)}</span>
     </div>

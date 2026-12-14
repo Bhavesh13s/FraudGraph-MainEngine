@@ -27,7 +27,7 @@ export default function PlannerView() {
   const maxCap = plan?.curve.length ? Math.max(40, Math.ceil((Math.max(...plan.curve.map((p) => p.alertsPerHour.mean)) * 1.15) / 10) * 10) : 300;
   return (
     <div className="h-full space-y-4 overflow-y-auto p-5">
-      <div className="grid grid-cols-[1.5fr_1fr] gap-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.5fr_1fr]">
         <Section title="Operating-point planner" kicker="Drag your review capacity">
           <p className="mb-5 max-w-[640px] text-[13px] leading-relaxed text-[var(--mute)]">How many alerts per hour can your team really review? Drag the budget; the planner interpolates expected precision and recall from the evaluation operating curve (budget-matched, 95% CIs over seeds).</p>
           <div className="mb-2 flex items-end justify-between">

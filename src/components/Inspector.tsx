@@ -56,6 +56,21 @@ export default function Inspector() {
     return d.alerts.find((a) => a.account === sel.account) ?? d.alerts.find((a) => a.account === d.ring.hub && a.kind === "primary") ?? d.alerts.find((a) => a.kind === "primary") ?? d.alerts[0] ?? null;
   }, [d, sel.account]);
 
+  const plainBrief = useMemo(() => {
+    if (!d) return null;
+    const txs = d.ring.snapshot?.txs ?? [];
+    const inTxs = txs.filter((x) => x.r === d.ring.hub);
+    const outTxs = txs.filter((x) => x.s === d.ring.hub);
+    const inAmt = inTxs.reduce((a, x) => a + x.amt, 0);
+    const outAmt = outTxs.reduce((a, x) => a + x.amt, 0);
+    const senders = new Set(inTxs.map((x) => x.s)).size;
+    const recips = new Set(outTxs.map((x) => x.r)).size;
+    const spanMin = txs.length ? Math.max(0.1, (Math.max(...txs.map((x) => x.t)) - Math.min(...txs.map((x) => x.t))) / 60) : 0;
+    const pctOut = inAmt > 0 ? Math.min(100, Math.round((outAmt / inAmt) * 100)) : 0;
+    if (!txs.length) return `Ring ${d.ring.ringId} links ${d.ring.size} accounts around hub ${short(d.ring.hub, 20)}.`;
+    return `${senders} sender(s) routed ${inr(inAmt)} into hub ${short(d.ring.hub, 20)}, and ${pctOut}% (${inr(outAmt)}) dispersed to ${recips} recipient(s) within ${spanMin.toFixed(1)} min.`;
+  }, [d]);
+
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
     setMsg(null);
@@ -74,38 +89,52 @@ export default function Inspector() {
   const ex = current?.explanation ?? null;
 
   return (
-    <div className="ml-3 flex h-full w-[460px] flex-col overflow-hidden rounded-[24px] border border-white/[0.07] bg-[linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.012)_60%),rgba(12,14,19,.82)] shadow-[inset_0_1px_0_rgba(255,255,255,.075),0_30px_60px_-30px_#000] backdrop-blur-2xl">
-      <div className="relative flex items-start justify-between gap-3 border-b border-[var(--line)] p-6 pb-5"><div className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-[var(--hot)] opacity-[0.13] blur-3xl" />
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-[24px] border border-white/[0.07] bg-[linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.012)_60%),rgba(12,14,19,.92)] shadow-[inset_0_1px_0_rgba(255,255,255,.075),0_30px_60px_-30px_#000] backdrop-blur-2xl lg:ml-3 lg:w-[440px] xl:w-[460px]">
+      <div className="relative flex items-start justify-between gap-3 border-b border-[var(--line)] p-5 pb-4">
+        <div className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-[var(--hot)] opacity-[0.13] blur-3xl" />
         <div className="min-w-0">
           <div className="eyebrow">Ring</div>
-          <div className="display text-[54px] leading-[0.9] text-ember">{sel.ringId}</div>
+          <div className="display text-[46px] leading-[0.9] text-ember">{sel.ringId}</div>
           <div className="mono mt-1.5 truncate text-[11.5px] text-[var(--mute)]" title={d?.ring.hub}>hub · {d?.ring.hub ?? "…"}</div>
         </div>
         <button className="btn btn-ghost !px-2" onClick={() => select(null)} aria-label="Close inspector"><span className="kbd">Esc</span></button>
       </div>
 
-      <div className="flex-1 space-y-6 overflow-y-auto p-5">
+      <div className="flex-1 space-y-5 overflow-y-auto p-5">
         {!d && <div className="shimmer h-24 rounded-xl bg-white/[0.035]" />}
         {d && (
           <>
-            <div className="grid grid-cols-4 gap-3">
-              {[["Accounts", d.ring.size], ["Risk", d.ring.risk.toFixed(2)], ["Hub conc.", d.ring.hubConc.toFixed(2)], ["Open", open]].map(([k, v]) => (
-                <div key={k as string} className="rounded-lg border border-[var(--line)] bg-white/[0.035] px-3 py-2">
-                  <div className="eyebrow !text-[9px]">{k}</div>
-                  <div className="mono mt-0.5 text-[17px]">{v}</div>
+            {plainBrief && (
+              <div className="rounded-xl border border-[var(--hot)]/30 bg-[var(--hot-soft)] p-3.5">
+                <div className="eyebrow mb-1 !text-[var(--hot-2)]">Plain-English Brief</div>
+                <p className="text-[12.5px] leading-relaxed text-[var(--bone)]">{plainBrief}</p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-4 gap-2.5">
+              {[
+                ["Accounts", d.ring.size, "Total accounts grouped into this ring"],
+                ["Risk", d.ring.risk.toFixed(2), "Structural ring risk (0–4.5) from hub concentration, boundary ratio, and account recency"],
+                ["Hub conc.", d.ring.hubConc.toFixed(2), "Share of internal ring edges touching the central hub"],
+                ["Open", open, "Unresolved alerts inside this ring"],
+              ].map(([k, v, tip]) => (
+                <div key={k as string} title={tip as string} className="rounded-lg border border-[var(--line)] bg-white/[0.035] px-2.5 py-2">
+                  <div className="eyebrow !text-[8.5px]">{k}</div>
+                  <div className="mono mt-0.5 text-[16px]">{v}</div>
                 </div>
               ))}
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <button className="btn" disabled={!open || !!busy} onClick={() => act("rev", () => reviewRing(d.ring.ringId, "reviewing"))}>Start review <span className="kbd">R</span></button>
-              <button className="btn btn-hot" disabled={!open || !!busy} onClick={() => act("conf", () => reviewRing(d.ring.ringId, "confirmed"))}>Confirm ring <span className="kbd !border-black/30 !bg-black/10 !text-black/70">C</span></button>
-              <button className="btn" disabled={!open || !!busy} onClick={() => act("fp", () => reviewRing(d.ring.ringId, "false_positive"))}>False positive <span className="kbd">F</span></button>
+              <button className="btn" disabled={!open || !!busy} onClick={() => act("rev", () => reviewRing(d.ring.ringId, "reviewing"))}>Review <span className="kbd">R</span></button>
+              <button className="btn btn-hot" disabled={!open || !!busy} onClick={() => act("conf", () => reviewRing(d.ring.ringId, "confirmed"))}>Confirm <span className="kbd !border-black/30 !bg-black/10 !text-black/70">C</span></button>
+              <button className="btn" disabled={!open || !!busy} onClick={() => act("fp", () => reviewRing(d.ring.ringId, "false_positive"))}>False + <span className="kbd">F</span></button>
               <button className="btn btn-flow" onClick={() => openCase(d.ring.ringId)}>Case file ↗</button>
               <button className="btn btn-ghost" onClick={() => openCase(d.ring.ringId, true)}>PDF</button>
+              <button className="btn btn-ghost" onClick={() => window.open(`/api/cases/${d.ring.ringId}/export?format=json`, "_blank", "noopener")}>STR JSON</button>
             </div>
             <AnimatePresence>{msg && <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mono rounded-md border border-[var(--line-2)] bg-white/[0.035] px-3 py-2 text-[11px] text-[var(--flow)]">{msg}</motion.div>}</AnimatePresence>
-            <div className="text-[11px] leading-relaxed text-[var(--dim)]">FraudGraph only recommends. Reviewing a ring cascades to every open member and skips closed ones. Nothing is frozen or closed without you.</div>
+            <div className="text-[11px] leading-relaxed text-[var(--dim)]">FraudGraph only recommends. Reviewing a ring cascades to every open member and skips closed ones.</div>
 
             <div>
               <div className="eyebrow mb-2">Accounts in ring · {d.alerts.length} alerts</div>
@@ -120,7 +149,7 @@ export default function Inspector() {
 
             {current && ex && (
               <motion.div key={current.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="space-y-5">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="mono text-[13px] text-[var(--bone)]">{current.account}</span>
                   <StatusPill s={current.status} />
                   <Conf c={current.confidence} />
@@ -135,7 +164,7 @@ export default function Inspector() {
                 ) : (
                   <>
                     <p className="text-[13px] leading-relaxed text-[var(--bone)]/90">{ex.narrative}</p>
-                    <div className="flex items-end justify-between gap-2 rounded-xl border border-[var(--line)] bg-white/[0.035] px-3 pb-1 pt-3">
+                    <div className="flex items-end justify-between gap-2 rounded-xl border border-[var(--line)] bg-white/[0.035] px-3 pb-1 pt-3" title="GDI = Graph Drift Index (anomaly score vs peers). FUSED = 50/50 percentile blend of GDI + Louvain Ring Risk.">
                       <Gauge value={ex.gdi} min={0.5} max={5} threshold={ex.counterfactual.gdiThreshold} label="GDI" />
                       <Gauge value={ex.fused} min={0} max={5} label="FUSED" color="var(--warn)" />
                       <div className="mono space-y-1 pb-2 text-[10.5px] text-[var(--mute)]">
@@ -147,7 +176,7 @@ export default function Inspector() {
                     <div>
                       <div className="eyebrow mb-2">Why flagged · per-feature contribution to squared distance</div>
                       <Waterfall rows={ex.features.slice(0, 7).map((f) => ({ label: f.label, value: f.contribution, raw: f.raw }))} />
-                      <div className="mono mt-2 text-[10px] text-[var(--dim)]">exact additive split of Mahalanobis d² · covariance condition number {ex.condition.toFixed(0)}</div>
+                      <div className="mono mt-2 text-[10px] text-[var(--dim)]">exact additive split of Mahalanobis d² · condition {ex.condition.toFixed(0)}</div>
                     </div>
                     <Counterfactual key={`${ex.gdi}:${ex.gdiPct}:${ex.ringPct}`} ex={ex} />
                   </>

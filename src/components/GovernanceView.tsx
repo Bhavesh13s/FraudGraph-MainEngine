@@ -24,13 +24,20 @@ interface Settings {
   measured: Measured | null;
 }
 interface Ev { id: number; event: string; fromStatus: string | null; toStatus: string | null; actor: string; t: number; hash: string; ringId: string | null }
+interface TamperSim {
+  empty?: boolean;
+  message?: string;
+  baseline?: { ok: boolean; checked: number };
+  mutatedEvent?: { id: number; ringId: string | null; originalActor: string; simulatedActor: string };
+  afterTamper?: { ok: boolean; brokenAtId: number | null; storedHash: string | null; recomputedHash: string | null };
+}
 
 const FLAGS: { key: string; title: string; desc: string; cost: (m: Measured | null) => string | null }[] = [
   { key: "burst_features", title: "Burst features (3-minute sub-windows)", desc: "Peak activity, burst ratio and fan-in inside the peak sub-window. Targets the straddle_60 evasion.", cost: (m) => (m?.burst_features?.adversarial ? `straddle_60: ${m.burst_features.adversarial.without}/${m.burst_features.adversarial.trials} → ${m.burst_features.adversarial.with}/${m.burst_features.adversarial.trials} detected · F1(L1+2) ${m.burst_features.vsSpec != null ? (m.burst_features.vsSpec >= 0 ? "+" : "") + m.burst_features.vsSpec.toFixed(3) : "n/a"}` : null) },
   { key: "account_age_features", title: "Account age & dormancy features", desc: "Days since first seen and the dormancy gap before the burst. Targets low-history and dormant-awakening mules.", cost: (m) => (m?.account_age_features?.f1Delta != null ? `F1(L1+2) ${m.account_age_features.f1Delta >= 0 ? "+" : ""}${m.account_age_features.f1Delta.toFixed(3)} vs full set` : null) },
   { key: "flow_through_feature", title: "Flow-through (pass-through ratio)", desc: "Share of inflow value that left the account in the same window. Novel to this project; not in the original spec.", cost: (m) => (m?.flow_through_feature?.f1Delta != null ? `F1(L1+2) ${m.flow_through_feature.f1Delta >= 0 ? "+" : ""}${m.flow_through_feature.f1Delta.toFixed(3)} vs full set` : null) },
   { key: "co_hub", title: "Co-hub scoring (opt-in)", desc: "Treat 2–4 coordinated, similar-degree accounts as one logical hub. Closes diluted_hub at a measured cost elsewhere.", cost: (m) => (m?.co_hub ? `diluted_hub: ${m.co_hub.adversarial?.without ?? "?"}/${m.co_hub.adversarial?.trials ?? "?"} → ${m.co_hub.adversarial?.with ?? "?"}/${m.co_hub.adversarial?.trials ?? "?"} · cost: F1(L1+2) ${m.co_hub.f1Delta != null ? (m.co_hub.f1Delta >= 0 ? "+" : "") + m.co_hub.f1Delta.toFixed(3) : "n/a"}` : null) },
-  { key: "learned_signal", title: "Learned signal in fusion", desc: "Blend the analyst-trained gradient-boosted model as a third percentile input (weight capped at 0.3). Self-gating.", cost: () => "see label-efficiency curve in the Lab" },
+  { key: "learned_signal", title: "Learned signal in fusion", desc: "Blend the analyst-trained gradient-boosted model as a third percentile input (weight capped at 0.3). Self-gating.", cost: () => "see label-efficiency curve in Eval Lab" },
 ];
 
 export default function GovernanceView() {
@@ -40,6 +47,7 @@ export default function GovernanceView() {
   const [s, setS] = useState<Settings | null>(null);
   const [ev, setEv] = useState<Ev[]>([]);
   const [verify, setVerify] = useState<{ ok: boolean; checked: number; brokenAtId: number | null } | null>(null);
+  const [tamper, setTamper] = useState<TamperSim | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [kill, setKill] = useState("analyst");
 
@@ -64,8 +72,8 @@ export default function GovernanceView() {
   if (!s) return <div className="p-6"><div className="shimmer h-40 rounded-xl bg-white/[0.035]" /></div>;
   const lim = s.mode === "manual" ? s.limits.manual : s.limits.auto;
   return (
-    <div className="h-full overflow-y-auto p-5">
-      <div className="mx-auto grid max-w-[1280px] grid-cols-[1.4fr_1fr] gap-4">
+    <div className="h-full overflow-y-auto p-4 lg:p-5">
+      <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-4">
           <Section title="Detection switches" kicker="Every option shows its measured cost" right={!isAdmin && <span className="pill pill-medium">admin only</span>}>
             <div className="divide-y divide-[var(--line)]">
@@ -85,7 +93,7 @@ export default function GovernanceView() {
           </Section>
 
           <Section title="Alert budget & calibration" kicker="The system recommends · you set the pace">
-            <div className="grid grid-cols-2 gap-8">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
               <div>
                 <div className="mb-2 flex items-center justify-between"><div className="eyebrow">Top share (per window, per cycle)</div><span className="mono text-[13px]">{s.topSharePct.toFixed(1)}%</span></div>
                 <input type="range" min={lim[0]} max={lim[1]} step={0.5} value={s.topSharePct} disabled={!isAdmin} onChange={(e) => setS({ ...s, topSharePct: Number(e.target.value) })} onPointerUp={() => put({ topSharePct: s.topSharePct })} onKeyUp={() => put({ topSharePct: s.topSharePct })} aria-label="Top share percent" />
@@ -100,7 +108,7 @@ export default function GovernanceView() {
                 <div className="mt-1 text-[11px] leading-relaxed text-[var(--dim)]">No alert fires below this absolute anomaly level, even if the account ranks in the top share. Tuned on dev seeds only.</div>
               </div>
             </div>
-            <div className="mt-6 grid grid-cols-2 gap-8">
+            <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8">
               <div>
                 <div className="mb-2 flex items-center justify-between"><div className="eyebrow">Simulation speed</div><span className="mono text-[13px]">×{s.speed}</span></div>
                 <input type="range" min={1} max={60} value={s.speed} disabled={!isAdmin} onChange={(e) => setS({ ...s, speed: Number(e.target.value) })} onPointerUp={() => put({ speed: s.speed })} aria-label="Simulation speed" />
@@ -109,7 +117,7 @@ export default function GovernanceView() {
             </div>
             <div className="mt-6">
               <div className="eyebrow mb-2">Calibration ticks · every 10th cycle</div>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
                 <Spark data={s.calibration.history.map((h) => h.share)} w={220} h={34} />
                 <div className="text-[12px] text-[var(--mute)]">confirmed-rate {s.calibration.lastRate === null ? "—" : `${(s.calibration.lastRate * 100).toFixed(0)}%`} over {s.calibration.nDecisions} recent decisions · target band 60–85%</div>
               </div>
@@ -121,7 +129,7 @@ export default function GovernanceView() {
 
         <div className="space-y-4">
           <Section title="Learned signal" kicker="Analyst feedback loop">
-            <div className="mb-3 flex items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
               <span className={`pill ${s.learned.active ? "pill-flow" : "pill-medium"}`}>{s.learned.active ? "active" : "inactive"}</span>
               <span className="mono text-[11.5px] text-[var(--mute)]">{s.learned.confirmed} confirmed · {s.learned.falsePositive} false-pos · {s.learned.distinctAccounts} accounts</span>
             </div>
@@ -136,10 +144,19 @@ export default function GovernanceView() {
           </Section>
 
           <Section title="Audit chain" kicker="Tamper-evident">
-            <div className="mb-3 flex items-center gap-3">
-              <button className="btn btn-flow" onClick={async () => setVerify((await api<{ verify: typeof verify }>("/api/audit?verify=1&limit=1")).verify)}>Verify hash chain</button>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <button className="btn btn-flow" onClick={async () => { setTamper(null); setVerify((await api<{ verify: typeof verify }>("/api/audit?verify=1&limit=1")).verify); }}>Verify hash chain</button>
+              <button className="btn" onClick={async () => setTamper(await api<TamperSim>("/api/audit/tamper-test", { method: "POST", body: JSON.stringify({}) }))}>Simulate tamper attack</button>
               {verify && <span className={`mono text-[12px] ${verify.ok ? "text-[var(--flow)]" : "text-[var(--hot)]"}`}>{verify.ok ? `✓ intact · ${verify.checked} events` : `✗ broken at event #${verify.brokenAtId}`}</span>}
             </div>
+            {tamper && !tamper.empty && (
+              <div className="mb-3 space-y-1.5 rounded-xl border border-[var(--hot)]/40 bg-[var(--hot-soft)] p-3 text-[11.5px]">
+                <div className="mono text-[var(--flow)]">1. Live DB chain: ✓ intact ({tamper.baseline?.checked} events)</div>
+                <div className="mono text-[var(--bone)]">2. Simulated mutation of event #{tamper.mutatedEvent?.id} ({tamper.mutatedEvent?.ringId ?? "—"}): actor &quot;{tamper.mutatedEvent?.originalActor}&quot; → &quot;{tamper.mutatedEvent?.simulatedActor}&quot;</div>
+                <div className="mono text-[var(--hot-2)]">3. Re-verification: ✗ BROKEN at event #{tamper.afterTamper?.brokenAtId}</div>
+                <div className="mono truncate text-[10px] text-[var(--mute)]">stored {tamper.afterTamper?.storedHash?.slice(0, 14)}… ≠ expected {tamper.afterTamper?.recomputedHash?.slice(0, 14)}…</div>
+              </div>
+            )}
             <div className="space-y-1">
               {ev.map((e) => (
                 <div key={e.id} className="mono grid grid-cols-[58px_1fr_auto] gap-2 text-[10.5px]"><span className="text-[var(--dim)]">{fmtClock(e.t)}</span><span className="truncate text-[var(--mute)]">{e.ringId ?? "—"} · {e.event}{e.toStatus ? ` → ${e.toStatus}` : ""} · {e.actor}</span><span className="text-[var(--dim)]">{e.hash.slice(0, 8)}</span></div>
