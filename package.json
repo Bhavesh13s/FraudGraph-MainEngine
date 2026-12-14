@@ -1,15 +1,21 @@
 {
-  "name": "nextjs-postgresql-template",
+  "name": "fraudgraph",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "eval": "tsx scripts/eval.ts",
+    "eval:external": "tsx scripts/eval-external.ts",
+    "fuzz": "tsx scripts/fuzz.ts",
+    "fixtures": "tsx scripts/fixtures.ts"
   },
   "dependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@electric-sql/pglite": "^0.6.3",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@fontsource-variable/inter-tight": "^5.3.1",

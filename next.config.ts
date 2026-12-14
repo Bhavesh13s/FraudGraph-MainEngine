@@ -14,6 +14,7 @@ const csp = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  serverExternalPackages: ["@electric-sql/pglite"],
   async headers() {
     return [
       {

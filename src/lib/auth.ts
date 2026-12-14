@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypt
 import { eq } from "drizzle-orm";
 import { jwtVerify, SignJWT } from "jose";
 import { NextResponse } from "next/server";
-import { db } from "@/db";
+import { db, ensureDbReady } from "@/db";
 import { revokedTokens, settings, users } from "@/db/schema";
 
 export class HttpError extends Error {
@@ -35,6 +35,7 @@ export function verifyPassword(pw: string, stored: string): boolean {
 let secretCache: Uint8Array | null = null;
 async function secret(): Promise<Uint8Array> {
   if (secretCache) return secretCache;
+  await ensureDbReady();
   let s = process.env.FG_JWT_SECRET;
   if (!s) {
     const row = await db.select().from(settings).where(eq(settings.key, "jwt_secret"));
@@ -80,6 +81,7 @@ async function sessionEpoch(uid: number): Promise<number> {
 }
 /** Admin-initiated session termination: every token issued before now becomes invalid. */
 export async function terminateSessions(uid: number) {
+  await ensureDbReady();
   const now = Math.floor(Date.now() / 1000) + 1;
   epochCache.set(uid, now);
   await db.insert(settings).values({ key: `revoked_before:${uid}`, value: now }).onConflictDoUpdate({ target: settings.key, set: { value: now, updatedAt: new Date() } });
@@ -88,6 +90,7 @@ export async function terminateSessions(uid: number) {
 export async function verifyToken(token: string | null | undefined): Promise<Session | null> {
   if (!token) return null;
   try {
+    await ensureDbReady();
     const { payload } = await jwtVerify(token, await secret(), { algorithms: ["HS256"] });
     const jti = payload.jti as string;
     if (revokedCache.has(jti)) return null;
@@ -107,6 +110,7 @@ export async function verifyToken(token: string | null | undefined): Promise<Ses
 }
 
 export async function revokeToken(jti: string, userId: number | null, exp: number, reason = "logout") {
+  await ensureDbReady();
   revokedCache.add(jti);
   await db.insert(revokedTokens).values({ jti, userId, reason, expiresAt: new Date(exp * 1000) }).onConflictDoNothing();
 }
@@ -161,6 +165,7 @@ export const DEMO_USERS = [
 ];
 export async function ensureDemoUsers() {
   if (process.env.FG_DEMO_MODE === "0") return;
+  await ensureDbReady();
   for (const u of DEMO_USERS) {
     const ex = await db.select().from(users).where(eq(users.username, u.username));
     if (!ex.length) await db.insert(users).values({ username: u.username, passwordHash: hashPassword(u.password), role: u.role }).onConflictDoNothing();

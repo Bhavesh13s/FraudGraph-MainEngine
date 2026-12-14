@@ -8,7 +8,8 @@ async function main() {
   const password = process.env.FG_NEW_PASSWORD;
   if (!username || !password) throw new Error("usage: FG_NEW_PASSWORD=... tsx scripts/provision-admin.ts <username> [analyst|admin]");
   if (!["analyst", "admin"].includes(role)) throw new Error("role must be analyst|admin");
-  const { db, pool } = await import("../src/db");
+  const { db, ensureDbReady, pool } = await import("../src/db");
+  await ensureDbReady();
   const { users } = await import("../src/db/schema");
   const { hashPassword } = await import("../src/lib/auth");
   const hash = hashPassword(password);
@@ -16,7 +17,7 @@ async function main() {
   if (ex.length) await db.update(users).set({ passwordHash: hash, role, disabled: false }).where(eq(users.id, ex[0].id));
   else await db.insert(users).values({ username: username.toLowerCase(), passwordHash: hash, role });
   console.log(`provisioned ${username} (${role})`);
-  await pool.end();
+  await pool?.end();
 }
 main().catch((e) => {
   console.error(e.message);
