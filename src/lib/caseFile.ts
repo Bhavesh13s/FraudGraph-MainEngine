@@ -1,4 +1,5 @@
-// "Paper Trail" case file: light, print-first HTML (use Print → Save as PDF). Built from persisted state only.
+// "Paper Trail" case file: light, print-first HTML (Print → Save as PDF) + structured STR-style JSON export.
+// Built from persisted state only.
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { alertEvents, alerts, rings } from "@/db/schema";
@@ -7,7 +8,72 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&
 const when = (t: number) => new Date(t * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC (simulated clock)";
 const inr = (x: number) => "₹" + Math.round(x).toLocaleString("en-IN");
 
-interface Feat { key: string; label: string; raw: number; contribution: number }
+interface Feat {
+  key: string;
+  label: string;
+  raw: number;
+  contribution: number;
+}
+
+export async function renderCaseJson(ringId: string, actor: string) {
+  const r = (await db.select().from(rings).where(eq(rings.ringId, ringId)))[0];
+  if (!r) return null;
+  const al = await db.select().from(alerts).where(eq(alerts.ringId, ringId)).orderBy(desc(alerts.score));
+  const ev = await db.select().from(alertEvents).where(eq(alertEvents.ringId, ringId)).orderBy(asc(alertEvents.id));
+  const snap = (r.snapshot ?? { edges: [], txs: [] }) as { edges: { s: string; r: string; n: number; amt: number }[]; txs: { t: number; s: string; r: string; amt: number }[] };
+  const hubIn = snap.txs.filter((x) => x.r === r.hub).reduce((a, x) => a + x.amt, 0);
+  const hubOut = snap.txs.filter((x) => x.s === r.hub).reduce((a, x) => a + x.amt, 0);
+  const senders = new Set(snap.txs.filter((x) => x.r === r.hub).map((x) => x.s)).size;
+  const recipients = new Set(snap.txs.filter((x) => x.s === r.hub).map((x) => x.r)).size;
+  const spanMin = snap.txs.length ? (Math.max(...snap.txs.map((x) => x.t)) - Math.min(...snap.txs.map((x) => x.t))) / 60 : 0;
+
+  return {
+    schema: "fraudgraph.str_case_file.v1",
+    exportedAt: new Date().toISOString(),
+    exportedBy: actor,
+    disclaimer: "Decision-support summary generated from measured features. Not an automated enforcement action or determination of fraud.",
+    ring: {
+      ringId: r.ringId,
+      hubAccount: r.hub,
+      accountCount: r.size,
+      riskScore: r.risk,
+      hubConcentration: r.hubConc,
+      firstObservedT: r.firstT,
+      lastUpdatedT: r.lastT,
+      plainEnglishBrief: `${senders} distinct sender(s) transferred ${inr(hubIn)} into hub ${r.hub}, and ${hubIn ? Math.round((hubOut / hubIn) * 100) : 0}% (${inr(hubOut)}) flowed onward to ${recipients} recipient(s) over ${spanMin.toFixed(1)} minutes.`,
+    },
+    financialSummary: {
+      inflowToHub: Math.round(hubIn),
+      outflowFromHub: Math.round(hubOut),
+      passThroughRatio: hubIn ? Math.round((hubOut / hubIn) * 1000) / 1000 : 0,
+      distinctSenders: senders,
+      distinctRecipients: recipients,
+      spanMinutes: Math.round(spanMin * 10) / 10,
+    },
+    alerts: al.map((a) => ({
+      alertId: a.id,
+      account: a.account,
+      kind: a.kind,
+      status: a.status,
+      confidence: a.confidence,
+      fusedScore: a.score,
+      gdi: a.gdi,
+      scaleMinutes: a.scale,
+      reviewer: a.reviewer,
+      explanation: a.explanation,
+    })),
+    auditTrail: ev.map((e) => ({
+      eventId: e.id,
+      t: e.t,
+      event: e.event,
+      fromStatus: e.fromStatus,
+      toStatus: e.toStatus,
+      actor: e.actor,
+      prevHash: e.prevHash,
+      hash: e.hash,
+    })),
+  };
+}
 
 export async function renderCase(ringId: string, actor: string, autoprint: boolean): Promise<string | null> {
   const r = (await db.select().from(rings).where(eq(rings.ringId, ringId)))[0];
@@ -21,6 +87,8 @@ export async function renderCase(ringId: string, actor: string, autoprint: boole
   const span = Math.max(1, t1 - t0);
   const hubIn = txs.filter((x) => x.r === r.hub).reduce((a, x) => a + x.amt, 0);
   const hubOut = txs.filter((x) => x.s === r.hub).reduce((a, x) => a + x.amt, 0);
+  const senders = new Set(txs.filter((x) => x.r === r.hub).map((x) => x.s)).size;
+  const recipients = new Set(txs.filter((x) => x.s === r.hub).map((x) => x.r)).size;
   const W = 720;
   const dots = txs
     .map((x) => {
@@ -53,6 +121,7 @@ table{width:100%;border-collapse:collapse;font-size:12px} td,th{border-bottom:1p
 .kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.kpi div{border:1px solid #1b1a17;padding:8px 10px;background:#fffdf7}.kpi b{display:block;font-size:20px}
 .pill{font:600 10px/1 system-ui;padding:3px 7px;border-radius:99px;border:1px solid #1b1a17;text-transform:uppercase;letter-spacing:.06em}.pill.high{background:#b3402a;color:#fff;border-color:#b3402a}.pill.medium{background:#e9b44c}.pill.st{background:#fffdf7}
 .acct{border-left:3px solid #1b1a17;padding:4px 0 4px 12px;margin:14px 0;break-inside:avoid}.cf{background:#fffdf7;border:1px dashed #9a937f;padding:6px 8px}
+.brief{background:#fffdf7;border-left:4px solid #b3402a;padding:10px 14px;margin:14px 0}
 .lim{background:#fffdf7;border:1px solid #1b1a17;padding:10px 14px}
 .bar{display:flex;justify-content:space-between;font:11px system-ui;color:#7a766b;border-bottom:2px solid #1b1a17;padding-bottom:8px;margin-bottom:18px}
 button{font:600 12px system-ui;padding:8px 14px;border:1px solid #1b1a17;background:#1b1a17;color:#f6f2e9;cursor:pointer}@media print{button{display:none}body{background:#fff}}
@@ -60,6 +129,7 @@ button{font:600 12px system-ui;padding:8px 14px;border:1px solid #1b1a17;backgro
 <div class="bar"><span>FRAUDGRAPH · PAPER TRAIL</span><span>Prepared for: suspicious-transaction report attachment</span><span>Exported by ${esc(actor)}</span></div>
 <button onclick="window.print()">Print / Save as PDF</button>
 <h1>Case file ${esc(ringId)}</h1><p class="mut">Hub account <b class="mono">${esc(r.hub)}</b> · first observed ${esc(when(r.firstT))} · last update ${esc(when(r.lastT))}</p>
+<div class="brief"><b>Plain-English Executive Brief:</b> ${senders} sender(s) routed ${inr(hubIn)} into hub <span class="mono">${esc(r.hub)}</span>, and ${hubIn ? Math.round((hubOut / hubIn) * 100) : 0}% (${inr(hubOut)}) moved onward to ${recipients} recipient(s) within ${(span / 60).toFixed(1)} minutes.</div>
 <h2>Summary</h2>
 <div class="kpi"><div><b>${r.size}</b>accounts in ring</div><div><b>${r.risk.toFixed(2)}</b>ring risk (0–4.5)</div><div><b>${inr(hubIn)}</b>received by hub</div><div><b>${hubIn ? Math.round((hubOut / hubIn) * 100) : 0}%</b>forwarded onward</div></div>
 <p>The structure shows funds collected from many senders into one intermediary and dispersed to recipient accounts within minutes. Hub concentration is ${r.hubConc.toFixed(2)}. ${al.length} alert(s) are linked to this ring; statuses are recorded in the audit trail below. This document is a decision-support summary generated from measured features. It is <b>not</b> a determination of fraud.</p>
@@ -67,7 +137,7 @@ button{font:600 12px system-ui;padding:8px 14px;border:1px solid #1b1a17;backgro
 <h2>Participating accounts &amp; explanations</h2>${rows || "<p class='mut'>No alerts recorded.</p>"}
 <h2>Audit trail (tamper-evident hash chain)</h2><table><tr><th>When</th><th>Event</th><th>Transition</th><th>Actor</th><th>Hash</th></tr>${audit}</table>
 <h2>Statement of limitations</h2>
-<div class="lim"><ul><li>Scores are population-relative percentiles within a rolling window; a high score means “unusual compared with its peers right now”, not proof of wrongdoing.</li><li>Peripheral accounts are flagged by association with a hub and carry no independent evidence.</li><li>Verified merchants are excluded from scoring by design.</li><li>Analysts, not the system, decide whether to freeze accounts or file a report. The system never takes enforcement action.</li><li>Transaction data in this deployment comes from a labelled simulator.</li></ul></div>
+<div class="lim"><ul><li>Scores are population-relative percentiles within a rolling window; a high score means “unusual compared with its peers right now”, not proof of wrongdoing.</li><li>Peripheral accounts are flagged by association with a hub and carry no independent evidence.</li><li>Verified merchants are excluded from scoring by design.</li><li>Analysts, not the system, decide whether to freeze accounts or file a report. The system never takes enforcement action.</li><li>Transaction data in this deployment comes from a labelled simulator or uploaded ledger.</li></ul></div>
 ${autoprint ? "<script>setTimeout(()=>window.print(),400)</script>" : ""}
 </body></html>`;
 }

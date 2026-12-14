@@ -2,7 +2,7 @@
 // learned signal and realtime fan-out inside the server process. State that matters is persisted in Postgres.
 import { createHash } from "node:crypto";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, ensureDbReady } from "@/db";
 import { accounts, alertEvents, alerts, calibrationState, labels, rings, settings, transactions } from "@/db/schema";
 import { ensureDemoUsers } from "@/lib/auth";
 import type { Tx } from "./core";
@@ -11,7 +11,7 @@ import { DEFAULT_KNOBS, explain, learnedVector, mergeKnobs, type DetectCtx, type
 import { auditPayload, canon } from "./audit";
 import { groupedCV, predictGB, trainGB, type GBModel } from "./ml";
 import { detectCycle, expandId, simCtx, TxLog, type CycleDetect } from "./pipeline";
-import { Simulator } from "./sim";
+import { ATTACK_TYPES, Simulator, type AttackParams } from "./sim";
 
 export type AlertRow = typeof alerts.$inferSelect;
 export type Status = "new" | "reviewing" | "confirmed" | "false_positive" | "auto_closed";
@@ -163,6 +163,7 @@ class Engine {
   }
 
   private async init() {
+    await ensureDbReady();
     await ensureDemoUsers();
     this.overrides = (await this.getSetting<Record<string, unknown>>("knob_overrides")) ?? {};
     this.applyKnobs();
@@ -601,6 +602,31 @@ class Engine {
     await this.setSetting("runtime", this.runtime);
     if (patch.topSharePct !== undefined || patch.mode) await this.setCalibration({ topSharePct: patch.topSharePct, mode: patch.mode });
     this.schedule();
+  }
+
+  /** Inject a parameterised attack into the live stream and advance cycles so it appears right away. */
+  async launchAttack(type: string, custom?: Partial<AttackParams>, advanceCycles = 7) {
+    const validType = (ATTACK_TYPES as readonly string[]).includes(type) ? type : "standard";
+    while (this.running) await new Promise((r) => setTimeout(r, 25));
+    this.running = true;
+    try {
+      const meta = this.sim.launch(validType, this.sim.t + 2, custom);
+      const steps = clamp(Math.round(advanceCycles), 1, 16);
+      for (let i = 0; i < steps; i++) await this.tick();
+      const ringIds = [...new Set(meta.hubs.map((h) => this.ringOfAccount.get(h)).filter((x) => !!x))];
+      const detectedHubs = meta.hubs.filter((h) => this.open.has(h) || this.ringOfAccount.has(h));
+      return {
+        attackId: meta.id,
+        type: meta.type,
+        hubs: meta.hubs,
+        ringId: ringIds[0] ?? null,
+        detected: detectedHubs.length > 0,
+        stepsAdvanced: steps,
+        params: meta.params,
+      };
+    } finally {
+      this.running = false;
+    }
   }
 
   // ---------------- metrics ----------------
