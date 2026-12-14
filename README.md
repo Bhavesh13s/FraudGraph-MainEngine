@@ -1,4 +1,4 @@
-# FraudGraph — Signal Room
+# FraudGraph 
 
 **Label-free, explainable, self-red-teaming detection of money-mule rings in UPI-style payment streams and external transaction ledgers.**
 
